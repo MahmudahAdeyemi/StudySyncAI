@@ -1,0 +1,6 @@
+@StudySyncAI_HostAddress = http://localhost:5073
+
+GET {{StudySyncAI_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

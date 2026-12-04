@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StudySync AI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<div class="app">
+
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="sidebar-top">
+      <div class="logo">
+        <div class="logo-icon">S</div>
+        <span class="logo-text">StudySync</span>
+      </div>
+
+      <div class="user-card">
+        <div class="user-avatar" id="userAvatar">?</div>
+        <div class="user-info">
+          <p class="user-label">Student</p>
+          <p class="user-name" id="displayName">Anonymous</p>
+        </div>
+      </div>
+
+      <div class="name-field">
+        <label>Your name</label>
+        <input id="nameInput" placeholder="e.g. Fatima" oninput="updateName(this.value)" />
+      </div>
+    </div>
+
+    <div class="sidebar-nav">
+      <button class="nav-btn active" onclick="switchTab('chat')">
+        <span class="nav-icon">✦</span> Chat
+      </button>
+      <button class="nav-btn" onclick="switchTab('plan')">
+        <span class="nav-icon">◈</span> Study Plan
+      </button>
+      <button class="nav-btn" onclick="switchTab('exams')">
+        <span class="nav-icon">◉</span> Exams
+      </button>
+    </div>
+
+    <div class="sidebar-bottom">
+      <div class="tip-card">
+        <p class="tip-title">Quick tip</p>
+        <p class="tip-text">After your plan is generated, take a quiz on each session to mark it as done!</p>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main Content -->
+  <main class="main">
+
+    <!-- Chat Tab -->
+    <div id="chatTab" class="tab active">
+      <div class="tab-header">
+        <div>
+          <h1 class="tab-title">AI Assistant</h1>
+          <p class="tab-subtitle">Your personal academic partner</p>
+        </div>
+        <div class="status-pill">
+          <span class="status-dot"></span> Online
+        </div>
+      </div>
+
+      <div id="chat" class="chat-feed">
+        <div class="msg-group ai-group">
+          <div class="msg-avatar">AI</div>
+          <div class="msg-bubble ai-bubble">
+            <p>Hey there! 👋 I'm your StudySync AI assistant. I'm here to help you plan smarter and study better.</p>
+            <p style="margin-top: 8px;">Tell me your upcoming exams — course name and date — and I'll build you a personalized study plan. You can also ask me anything about managing your time or staying motivated!</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="chat-input-area">
+        <div class="suggestions" id="suggestions">
+          <button class="suggestion-chip" onclick="fillSuggestion(this)">Help me plan my week</button>
+          <button class="suggestion-chip" onclick="fillSuggestion(this)">CSC101 on May 10, MTH102 on May 15</button>
+          <button class="suggestion-chip" onclick="fillSuggestion(this)">I missed yesterday's plan</button>
+          <button class="suggestion-chip" onclick="fillSuggestion(this)">Which subject should I focus on?</button>
+        </div>
+        <div class="input-row">
+          <textarea id="messageInput" placeholder="Type your message..." rows="1" onkeydown="handleKey(event)" oninput="autoResize(this)"></textarea>
+          <button class="send-btn" onclick="sendMessage()" id="sendBtn">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Study Plan Tab -->
+    <div id="planTab" class="tab hidden">
+      <div class="tab-header">
+        <div>
+          <h1 class="tab-title">Study Plan</h1>
+          <p class="tab-subtitle">Your AI-generated schedule</p>
+        </div>
+        <button class="action-btn" onclick="switchTab('chat')">+ New Plan</button>
+      </div>
+
+      <!-- Progress Bar -->
+      <div class="progress-bar-wrap" id="progressWrap">
+        <div class="progress-bar-track">
+          <div class="progress-bar-fill" id="progressFill" style="width:0%"></div>
+        </div>
+        <span class="progress-label" id="progressLabel">0/0 sessions completed</span>
+      </div>
+
+      <div id="planEmpty" class="empty-state">
+        <div class="empty-icon">◈</div>
+        <h3>No plan yet</h3>
+        <p>Chat with the AI to generate your personalized study plan. Share your exam dates to get started.</p>
+        <button class="cta-btn" onclick="switchTab('chat')">Start a conversation</button>
+      </div>
+
+      <div id="planContent" class="hidden">
+        <div class="plan-meta" id="planMeta"></div>
+        <div class="plan-grid" id="planGrid"></div>
+      </div>
+    </div>
+
+    <!-- Exams Tab -->
+    <div id="examsTab" class="tab hidden">
+      <div class="tab-header">
+        <div>
+          <h1 class="tab-title">Exam Timetable</h1>
+          <p class="tab-subtitle">Track your upcoming exams</p>
+        </div>
+      </div>
+
+      <div id="examsEmpty" class="empty-state">
+        <div class="empty-icon">◉</div>
+        <h3>No exams added yet</h3>
+        <p>Tell the AI about your exams in the chat and they'll appear here automatically.</p>
+        <button class="cta-btn" onclick="switchTab('chat')">Add via chat</button>
+      </div>
+
+      <div id="examsContent" class="hidden">
+        <div class="exams-list" id="examsList"></div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<!-- Quiz Modal -->
+<div id="quizModal" class="modal-overlay hidden" onclick="handleModalClick(event)">
+  <div class="modal-box">
+    <div class="modal-header">
+      <h2 class="modal-title" id="modalTitle">Quiz</h2>
+      <button class="modal-close" onclick="closeModal()">✕</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
