@@ -17,8 +17,8 @@ public class QuizService(
     public async Task<QuizGenerateResponseDto> GenerateQuizAsync(
         string userId, string courseName, string task, string planDay, int questionCount = 10)
     {
-        // Enforce minimum of 10
-        questionCount = Math.Max(10, questionCount);
+        // Enforce minimum of 10 and a sensible maximum (very long quizzes time out)
+        questionCount = Math.Clamp(questionCount, 10, 50);
 
         // Fetch course outline if stored for richer questions
         var exams = await examRepo.GetByUserIdAsync(userId);
@@ -76,6 +76,22 @@ Exact format:
         var parsed = JsonSerializer.Deserialize<QuizGenerateRaw>(clean, JsonOpts)
             ?? throw new Exception("Failed to parse quiz JSON from AI");
 
+        // Drop malformed questions (wrong number of options, invalid answer index)
+        var validQuestions = parsed.Questions
+            .Where(q => !string.IsNullOrWhiteSpace(q.Question)
+                        && q.Options is { Count: 4 }
+                        && q.CorrectIndex is >= 0 and <= 3)
+            .ToList();
+
+        if (validQuestions.Count == 0)
+            throw new Exception("AI returned no valid quiz questions");
+
+        // Re-number so indexes always match positions
+        for (var i = 0; i < validQuestions.Count; i++)
+            validQuestions[i].Index = i;
+
+        parsed.Questions = validQuestions;
+
         var session = await quizRepo.AddAsync(new QuizSession
         {
             UserId = userId,
@@ -91,18 +107,33 @@ Exact format:
             QuizSessionId = session.Id,
             CourseName = courseName,
             PlanDay = planDay,
-            Questions = parsed.Questions
+            // Never send CorrectIndex to the browser before submission
+            Questions = parsed.Questions.Select(q => new QuizQuestionPublicDto
+            {
+                Index = q.Index,
+                Question = q.Question,
+                Options = q.Options
+            }).ToList()
         };
     }
 
     public async Task<QuizSubmitResponseDto> SubmitQuizAsync(
         string userId, int quizSessionId, List<int> answers)
     {
-        var session = await quizRepo.GetByIdAsync(quizSessionId)
-            ?? throw new Exception("Quiz session not found");
+        var session = await quizRepo.GetByIdAsync(quizSessionId);
+
+        // Treat "belongs to someone else" the same as "not found" so IDs can't be probed
+        if (session is null || session.UserId != userId)
+            throw new KeyNotFoundException("Quiz session not found");
+
+        if (session.IsCompleted)
+            throw new InvalidOperationException("This quiz has already been submitted. Generate a new quiz to try again.");
 
         var questions = JsonSerializer.Deserialize<List<QuizQuestionDto>>(session.QuestionsJson, JsonOpts)
             ?? throw new Exception("Could not read quiz questions");
+
+        if (answers.Count != questions.Count)
+            throw new ArgumentException($"Expected {questions.Count} answers but received {answers.Count}.");
 
         var score = 0;
         for (var i = 0; i < questions.Count; i++)

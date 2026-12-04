@@ -16,6 +16,7 @@ public class UserService(IUserRepository repository) : IUserService
             if (!string.IsNullOrWhiteSpace(name) && existing.Name != name)
             {
                 existing.Name = name;
+                await repository.UpdateUserAsync(existing);   // previously the new name was never saved
             }
  
             return new UserDto

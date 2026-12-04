@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using StudySyncAI.DTOs;
 using StudySyncAI.Entities;
@@ -20,7 +21,8 @@ public class ExamService(IExamRepository examRepository) : IExamService
         {
             UserId = userId,
             CourseName = e.CourseName.ToUpper().Trim(),
-            ExamDate = e.ExamDate.ToUniversalTime()
+            // An exam date is a calendar date: keep the day as typed (ToUniversalTime shifted it back an hour → previous day)
+            ExamDate = DateTime.SpecifyKind(e.ExamDate.Date, DateTimeKind.Utc)
         }).ToList();
  
         await examRepository.AddRangeAsync(entities);
@@ -50,11 +52,16 @@ public class ExamService(IExamRepository examRepository) : IExamService
             var dateRaw = match.Groups[2].Value.Trim();
  
             // Append current year if not included
-            if (!Regex.IsMatch(dateRaw, @"\d{4}"))
+            var yearWasGiven = Regex.IsMatch(dateRaw, @"\d{4}");
+            if (!yearWasGiven)
                 dateRaw += $", {currentYear}";
  
-            if (DateTime.TryParse(dateRaw, out var parsedDate))
+            if (DateTime.TryParse(dateRaw, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDate))
             {
+                // "CSC301 on Jan 15" typed in December means NEXT January, not one in the past
+                if (!yearWasGiven && parsedDate.Date < DateTime.UtcNow.Date)
+                    parsedDate = parsedDate.AddYears(1);
+
                 results.Add(new CreateExamRequestModel()
                 {
                     CourseName = courseRaw,

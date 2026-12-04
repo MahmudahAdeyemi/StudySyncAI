@@ -66,21 +66,20 @@ public class AssistantService(
             Message = aiResponse
         });
 
-        // 10. If plan was generated → save it
-        if (intent == "planner" || intent == "modify")
+        // 10. If the reply contains a valid {"plan": [...]} block → save it.
+        //     (Checked on every reply, not just "planner" intent: the AI may produce a plan
+        //      after a follow-up like "yes" or "okay", which no keyword would catch.)
+        var planJson = ExtractJson(aiResponse);
+        if (!string.IsNullOrEmpty(planJson))
         {
-            var planJson = ExtractJson(aiResponse);
-            if (!string.IsNullOrEmpty(planJson))
+            await studyRepo.AddAsync(new StudyPlan
             {
-                await studyRepo.AddAsync(new StudyPlan
-                {
-                    UserId = userId,
-                    PlanText = aiResponse,
-                    PlanJson = planJson,
-                    StartDate = DateTime.UtcNow,
-                    DurationInDays = 7
-                });
-            }
+                UserId = userId,
+                PlanText = aiResponse,
+                PlanJson = planJson,
+                StartDate = DateTime.UtcNow,
+                DurationInDays = 7
+            });
         }
 
         return new AssistantResponseDto { Message = aiResponse };
@@ -101,16 +100,14 @@ public class AssistantService(
         var exams = await examRepo.GetByUserIdAsync(userId);
         if (!exams.Any()) return;
 
-        // Try to find which course this outline belongs to
-        // First line of message often has the course name
-        var firstLine = message.Split('\n')[0].ToUpper();
-        var matchedExam = exams.FirstOrDefault(e =>
-            firstLine.Contains(e.CourseName.ToUpper()) ||
-            message.ToUpper().StartsWith(e.CourseName.ToUpper()));
+        // The outline must name its course on the first line, e.g. "CSC 305 outline:".
+        // Course codes are stored without spaces ("CSC305"), so compare without spaces.
+        // (Previously, with only one exam, ANY long message was saved as its outline,
+        //  overwriting the real one.)
+        static string Normalise(string s) => Regex.Replace(s, @"\s+", "").ToUpper();
+        var firstLine = Normalise(message.Split('\n')[0]);
 
-        // If no match on first line, check if there's only one exam — assume it's for that
-        if (matchedExam == null && exams.Count == 1)
-            matchedExam = exams[0];
+        var matchedExam = exams.FirstOrDefault(e => firstLine.Contains(Normalise(e.CourseName)));
 
         if (matchedExam != null)
             await examRepo.SaveOutlineAsync(userId, matchedExam.CourseName, message);
@@ -120,13 +117,17 @@ public class AssistantService(
     {
         var m = message.ToLower();
 
-        if (m.Contains("modify") || m.Contains("adjust") || m.Contains("missed") || m.Contains("reschedule"))
+        // Whole-word matching so e.g. "explanation" or "planet" don't count as "plan",
+        // and a question like "how do I study recursion?" isn't treated as a plan request.
+        bool Has(string pattern) => Regex.IsMatch(m, pattern);
+
+        if (Has(@"\b(missed|reschedule|adjust|modify|rearrange|fell behind|behind schedule)\b"))
             return "modify";
 
-        if (m.Contains("plan") || m.Contains("study") || m.Contains("schedule"))
+        if (Has(@"\b(study plan|plan|timetable for me|schedule|generate|proceed|go ahead)\b"))
             return "planner";
 
-        if (m.Contains("timetable") || m.Contains("exam"))
+        if (Has(@"\b(timetable|exams?)\b"))
             return "exam";
 
         return "chat";
@@ -167,7 +168,7 @@ public class AssistantService(
         var missingOutlines = exams.Where(e => string.IsNullOrWhiteSpace(e.CourseOutline)).ToList();
         var outlinePromptInstruction = missingOutlines.Any() && (intent == "planner" || intent == "exam")
             ? $@"IMPORTANT: Before generating the study plan, ask the student to share their course outline/syllabus for: {string.Join(", ", missingOutlines.Select(e => e.CourseName))}. 
-Tell them to paste the topics or weekly breakdown so you can create a more targeted plan and better quiz questions.
+Tell them to paste the topics or weekly breakdown, starting with the course code on the first line (e.g. ""CSC 305 outline:""), so you can create a more targeted plan and better quiz questions.
 Only generate the plan if they have already provided outlines OR if they explicitly say to proceed without one."
             : string.Empty;
 
@@ -214,12 +215,43 @@ IMPORTANT — When generating a study plan, ALWAYS return your response in TWO p
 ";
     }
 
+    // Finds the {"plan": [...]} block in the AI reply and checks it is valid JSON.
+    // (Previously it took everything from the first "{" to the last "}", which breaks
+    //  when the explanation text itself contains braces.)
     private string ExtractJson(string aiResponse)
     {
-        var start = aiResponse.IndexOf("{");
-        var end = aiResponse.LastIndexOf("}");
-        if (start >= 0 && end > start)
-            return aiResponse.Substring(start, end - start + 1);
+        var planKey = aiResponse.IndexOf("\"plan\"", StringComparison.OrdinalIgnoreCase);
+        if (planKey < 0) return string.Empty;
+
+        var start = aiResponse.LastIndexOf('{', planKey);
+        if (start < 0) return string.Empty;
+
+        // Walk forward to the matching closing brace
+        var depth = 0;
+        var inString = false;
+        for (var i = start; i < aiResponse.Length; i++)
+        {
+            var c = aiResponse[i];
+            if (c == '"' && aiResponse[i - 1] != '\\') inString = !inString;
+            if (inString) continue;
+            if (c == '{') depth++;
+            else if (c == '}' && --depth == 0)
+            {
+                var candidate = aiResponse.Substring(start, i - start + 1);
+                try
+                {
+                    using var doc = System.Text.Json.JsonDocument.Parse(candidate);
+                    return doc.RootElement.TryGetProperty("plan", out var plan)
+                           && plan.ValueKind == System.Text.Json.JsonValueKind.Array
+                        ? candidate
+                        : string.Empty;
+                }
+                catch (System.Text.Json.JsonException)
+                {
+                    return string.Empty;
+                }
+            }
+        }
         return string.Empty;
     }
 }
