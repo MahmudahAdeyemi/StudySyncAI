@@ -83,7 +83,8 @@ public class ExamService(IExamRepository examRepository) : IExamService
             Id = e.Id,
             CourseName = e.CourseName,
             ExamDate = e.ExamDate,
-            DaysUntilExam = daysUntil
+            DaysUntilExam = daysUntil,
+            HasOutline = !string.IsNullOrWhiteSpace(e.CourseOutline)
         };
     }
 }

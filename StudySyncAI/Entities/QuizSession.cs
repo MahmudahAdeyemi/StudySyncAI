@@ -11,6 +11,9 @@ public class QuizSession
  
     // JSON array of QuizQuestion stored as string
     public string QuestionsJson { get; set; }
+
+    // JSON array of the option index the student chose for each question (null until submitted)
+    public string? AnswersJson { get; set; }
  
     public int? Score { get; set; }
     public int? TotalQuestions { get; set; }

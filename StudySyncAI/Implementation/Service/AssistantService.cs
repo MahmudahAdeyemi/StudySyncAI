@@ -12,7 +12,8 @@ public class AssistantService(
     IConversationRepository convRepo,
     IExamRepository examRepo,
     IUserService userService,
-    IExamService examService) : IAssistantService
+    IExamService examService,
+    IQuizService quizService) : IAssistantService
 {
     public async Task<AssistantResponseDto> HandleMessage(string userId, string message, string name)
     {
@@ -51,9 +52,12 @@ public class AssistantService(
         var exams = await examRepo.GetByUserIdAsync(userId);
         var previousPlan = await studyRepo.GetLatestByUserIdAsync(userId);
         var conversations = await convRepo.GetRecentByUserIdAsync(userId);
+        var weakTopics = (await quizService.GetTopicPerformanceAsync(userId))
+            .Where(t => t.IsWeak)
+            .ToList();
 
         // 7. Build prompt
-        var prompt = BuildPrompt(message, intent, exams, previousPlan, conversations);
+        var prompt = BuildPrompt(message, intent, exams, previousPlan, conversations, weakTopics);
 
         // 8. Call AI
         var aiResponse = await aiService.GetResponse(prompt);
@@ -138,7 +142,8 @@ public class AssistantService(
         string intent,
         List<Exam> exams,
         StudyPlan? previousPlan,
-        List<Conversation> conversations)
+        List<Conversation> conversations,
+        List<TopicResultDto> weakTopics)
     {
         var examText = exams.Any()
             ? string.Join("\n", exams.Select(e =>
@@ -164,6 +169,12 @@ public class AssistantService(
             ? "The user has missed sessions or wants to adjust their plan. Reschedule missed tasks intelligently across remaining days."
             : string.Empty;
 
+        // Quiz results feed back into planning: Assess → Adapt
+        var weakTopicsText = weakTopics.Any()
+            ? string.Join("\n", weakTopics.Select(t =>
+                $"{t.CourseName} – {t.Topic}: {t.Correct}/{t.Total} correct ({t.AccuracyPercent}%)"))
+            : "No weak topics identified from quizzes yet.";
+
         // Check if any exam is missing an outline
         var missingOutlines = exams.Where(e => string.IsNullOrWhiteSpace(e.CourseOutline)).ToList();
         var outlinePromptInstruction = missingOutlines.Any() && (intent == "planner" || intent == "exam")
@@ -174,6 +185,8 @@ Only generate the plan if they have already provided outlines OR if they explici
 
         return $@"
 You are an intelligent academic assistant for UNILAG students.
+
+Today's date: {DateTime.UtcNow:dddd, d MMMM yyyy}
 
 Conversation History:
 {convoText}
@@ -186,7 +199,10 @@ Exam Timetable:
 {outlineSection}
 
 Previous Study Plan:
-{previousPlan?.PlanText ?? "No previous plan."}
+{previousPlan?.PlanJson ?? "No previous plan."}
+
+Weak Topics (from the student's recent quiz results):
+{weakTopicsText}
 
 Instructions:
 - Be conversational, encouraging and smart
@@ -195,9 +211,14 @@ Instructions:
 - If you have enough info (exams + outline if available), generate a realistic daily study plan
 - Prioritize courses with closer exam dates
 - Use the course outline to make tasks specific and targeted, not generic
+- Every task MUST name concrete topics (e.g. ""Round Robin and SJF scheduling: work 5 examples""), never vague tasks like ""overview of core concepts"" or ""foundational readings""
+- If you don't know what a course covers (no outline and you can't tell from the conversation), ask the student for the course title or outline instead of inventing vague tasks
+- When weak topics are listed above, schedule extra revision sessions for them, name them in the task, and mention briefly why they were added
 - {modifyInstruction}
 
-IMPORTANT — When generating a study plan, ALWAYS return your response in TWO parts:
+IMPORTANT — Only include the JSON block when you are giving the student their actual study plan.
+Do NOT include JSON for samples, previews, drafts, or while you are still asking questions.
+When generating a study plan, ALWAYS return your response in TWO parts:
 
 1. A short, friendly human-readable explanation
 2. A JSON block in EXACTLY this format (no extra fields):
@@ -207,7 +228,7 @@ IMPORTANT — When generating a study plan, ALWAYS return your response in TWO p
     {{
       ""day"": ""Monday, May 6"",
       ""course"": ""CSC101"",
-      ""task"": ""Read Chapters 1-3, attempt past questions"",
+      ""task"": ""Linked lists: insertion and deletion, solve 5 past questions"",
       ""duration"": ""2 hours""
     }}
   ]

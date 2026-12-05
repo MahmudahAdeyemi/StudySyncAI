@@ -13,6 +13,7 @@ public class QuizGenerateResponseDto
 public class QuizQuestionPublicDto
 {
     public int Index { get; set; }
-    public string Question { get; set; }
+    public string Question { get; set; } = string.Empty;
+    public string? Topic { get; set; }
     public List<string> Options { get; set; } = new();
 }

@@ -1342,3 +1342,107 @@ body {
   background: rgba(56,189,248,0.15);
   color: var(--accent);
 }
+
+/* ─── Weak topics (quiz results → plan) ─── */
+.weak-topics {
+  background: var(--surface);
+  border: 1px solid rgba(244, 114, 182, 0.25);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+  margin-bottom: 20px;
+}
+
+.weak-topics-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.weak-topics-title {
+  font-family: var(--font-display);
+  font-size: 15px;
+  color: var(--text);
+}
+
+.weak-topics-sub {
+  font-size: 12px;
+  color: var(--text3);
+  margin-top: 2px;
+}
+
+.weak-topics-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.weak-topic {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text2);
+}
+
+.weak-topic-name { flex: 1; }
+
+.weak-topic-score {
+  color: var(--pink);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Per-topic breakdown on the quiz result screen */
+.topic-results {
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.topic-results-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--text3);
+}
+
+.topic-result {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+}
+
+.topic-weak   { color: var(--pink); }
+.topic-strong { color: var(--green); }
+
+.question-topic {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--accent3);
+  background: var(--accent-soft);
+  border-radius: 4px;
+  padding: 1px 6px;
+  margin-bottom: 4px;
+}
+
+/* Shown in quiz setup when the course has no outline */
+.outline-warning {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--amber-soft);
+  border: 1px solid rgba(251, 191, 36, 0.25);
+  color: var(--amber);
+  font-size: 12px;
+  line-height: 1.5;
+}
