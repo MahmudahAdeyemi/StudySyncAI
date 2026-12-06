@@ -13,4 +13,14 @@ public class MyContext : DbContext
     public DbSet<Exam> Exams { get; set; }
     public DbSet<QuizSession> QuizSessions { get; set; }
     public DbSet<PlanProgress> PlanProgresses { get; set; }
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        // One account per email (PostgreSQL allows many NULLs, so guests are unaffected)
+        modelBuilder.Entity<User>()
+            .HasIndex(u => u.Email)
+            .IsUnique();
+    }
 }

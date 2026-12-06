@@ -32,6 +32,8 @@ public class UserService(IUserRepository repository) : IUserService
                 UserId = existing.Id,
                 Name = existing.Name,
                 Institution = existing.Institution,
+                Email = existing.Email,
+                IsRegistered = existing.IsRegistered,
                 CreatedAt = existing.CreatedAt,
                 IsReturning = true
             };
@@ -52,6 +54,8 @@ public class UserService(IUserRepository repository) : IUserService
             UserId = newUser.Id,
             Name = newUser.Name,
             Institution = newUser.Institution,
+            Email = newUser.Email,
+            IsRegistered = newUser.IsRegistered,
             CreatedAt = newUser.CreatedAt,
             IsReturning = false
         };

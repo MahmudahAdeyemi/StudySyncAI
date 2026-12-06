@@ -15,7 +15,7 @@ PLAN  →  STUDY  →  ASSESS  →  ADAPT
 3. **Assess:** take a quiz on any session (10–50 questions). Every question is tagged with the outline topic it tests, and you get a score per topic.
 4. **Adapt:** topics where you score below 60% appear in a **Topics to revise** panel. One click asks the assistant to rework your plan with extra sessions on those topics.
 
-Built by Adeyemi Mahmudah, University of Lagos. First built for the Claude Builder Club (UNILAG) hackathon in April 2026.
+Built by Adeyemi Mahmudah, University of Lagos. First built for the Claude Builder Club (UNILAG) hackathon in April 2026. Works for students at any institution.
 
 ## Screenshots
 
@@ -31,7 +31,9 @@ Built by Adeyemi Mahmudah, University of Lagos. First built for the Claude Build
 - **Topic-level scoring:** each answer is stored, so performance is tracked per topic across your 10 most recent quizzes.
 - **Adaptive replanning:** weak topics are included in the planning prompt, and the plan adds targeted revision sessions.
 - **Progress tracking:** passing a session's quiz (60%+) marks it done.
-- **No sign-up:** a returning student is recognised by an ID stored in the browser.
+- **No sign-up needed:** start as a guest; a returning guest is recognised by an ID stored in the browser.
+- **Optional accounts:** create an account at any time to keep your data and use it on other devices. Everything done as a guest moves into the account.
+- **Any institution:** students enter their institution, and plans and quizzes are tailored to it.
 
 ## How it works
 
@@ -92,7 +94,17 @@ dotnet user-secrets set "Gemini:ApiKey" "YOUR_KEY" --project StudySyncAI
 
 and set `"AI": { "Provider": "Gemini" }`.
 
-### 3. Run
+### 3. Login token key
+
+Accounts use signed login tokens (JWT). Generate a random signing key once:
+
+```bash
+dotnet user-secrets set "Jwt:Key" "$(openssl rand -base64 48)" --project StudySyncAI
+```
+
+The app won't start without it, and tells you this command if it's missing.
+
+### 4. Run
 
 ```bash
 dotnet run --project StudySyncAI
@@ -107,7 +119,9 @@ The log shows which AI provider is in use. Then open:
 
 | Method | Endpoint | Purpose |
 |---|---|---|
-| GET | `/api/user/{userId}?name=` | Get or create a student |
+| POST | `/api/auth/register` | Turn the current guest profile into an account (keeps its data) |
+| POST | `/api/auth/login` | Log in; returns a token to send as `Authorization: Bearer …` |
+| GET | `/api/user/{userId}?name=&institution=` | Get or create a student |
 | POST | `/api/assistant` | Send a chat message; may save exams, outlines and a plan |
 | GET | `/api/conversation/{userId}` | Chat history |
 | GET | `/api/exam/{userId}` | Exams (with `hasOutline`) |
@@ -121,6 +135,8 @@ The log shows which AI provider is in use. Then open:
 | GET | `/api/planprogress/{userId}` | Completed sessions |
 | POST | `/api/planprogress/mark` | Mark a session done or not done |
 
+**Access rule:** guest profiles work without a token. Once a profile has an account, every endpoint for that `userId` requires that account's token, enforced in one place (`Filters/UserAccessFilter.cs`). Passwords are stored only as salted hashes (ASP.NET Core `PasswordHasher`), and login/register are rate-limited to 10 attempts per minute per IP address.
+
 ## Project history
 
 **Hackathon version (April 2026)**, tagged [`hackathon-version`](../../tree/hackathon-version): conversational exam and outline collection, AI study plans, quiz generation with a chosen question count, progress tracking. Ran on Gemini.
@@ -133,11 +149,14 @@ The log shows which AI provider is in use. Then open:
 - Better quiz and plan quality: subject-matter questions only, concrete plan tasks
 - Claude integration behind the `IAIService` interface
 - Frontend served by the API at http://localhost:5073
+- Institution field instead of assuming UNILAG
+- Optional accounts (register/login) while keeping guest mode
 
 ## Roadmap
 
 - Deploy a hosted demo
-- Accounts so students can use StudySync across devices
+- Password reset by email
+- Merge guest data when logging in on a device that already has some
 - Require a minimum number of questions before a topic is marked weak
 - Rescheduling missed sessions from the plan view
 - Spaced repetition for weak topics
