@@ -1349,7 +1349,8 @@ body {
   border: 1px solid rgba(244, 114, 182, 0.25);
   border-radius: var(--radius);
   padding: 16px 18px;
-  margin-bottom: 20px;
+  margin: 14px 32px 0;   /* same 32px side spacing as the progress bar and plan */
+  flex-shrink: 0;
 }
 
 .weak-topics-header {
@@ -1418,8 +1419,11 @@ body {
 .topic-result {
   display: flex;
   justify-content: space-between;
+  gap: 16px;              /* keeps long topic names from running into the score */
   font-size: 13px;
 }
+
+.topic-result span:last-child { white-space: nowrap; }
 
 .topic-weak   { color: var(--pink); }
 .topic-strong { color: var(--green); }
