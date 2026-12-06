@@ -1,4 +1,5 @@
-const BASE_URL = "http://localhost:5073";
+// Same server when opened from http://localhost:5073; fall back to it when index.html is opened as a file
+const BASE_URL = location.protocol === "file:" ? "http://localhost:5073" : "";
 
 // ─── User Identity ───
 const userId = localStorage.getItem("userId") || crypto.randomUUID();
@@ -277,7 +278,7 @@ async function sendMessage() {
 
   } catch (err) {
     hideTyping();
-    addMessage("ai", `⚠️ Could not reach the server at \`${BASE_URL}\`. Make sure your backend is running.`);
+    addMessage("ai", `⚠️ Could not reach the server at \`${BASE_URL || location.origin}\`. Make sure your backend is running.`);
     console.error(err);
   } finally {
     sendBtn.disabled = false;
