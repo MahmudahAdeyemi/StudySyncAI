@@ -32,7 +32,15 @@ builder.Services.AddScoped<IExamService, ExamService>();
 builder.Services.AddScoped<IStudyPlanService, StudyPlanService>();
 builder.Services.AddScoped<IQuizService, QuizService>();
 builder.Services.AddScoped<IPlanProgressService, PlanProgressService>();
-builder.Services.AddHttpClient<IAIService, GeminiService>();
+// ─── AI provider ───
+// Choose with "AI:Provider" in appsettings.json: "Claude" or "Gemini"
+var aiProvider = builder.Configuration["AI:Provider"] ?? "Gemini";
+var aiTimeout = TimeSpan.FromSeconds(120);   // long quizzes can take a while to generate
+
+if (aiProvider.Equals("Claude", StringComparison.OrdinalIgnoreCase))
+    builder.Services.AddHttpClient<IAIService, ClaudeService>(c => c.Timeout = aiTimeout);
+else
+    builder.Services.AddHttpClient<IAIService, GeminiService>(c => c.Timeout = aiTimeout);
 
 // ─── Database ───
 builder.Services.AddDbContext<MyContext>(options =>
@@ -45,6 +53,8 @@ builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
 
+app.Logger.LogInformation("AI provider: {Provider}", aiProvider);
+
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
@@ -54,6 +64,8 @@ if (app.Environment.IsDevelopment())
 // ─── Middleware order matters ───
 app.UseCors("AllowFrontend");       // CORS must be before everything else
 app.UseHttpsRedirection();
+app.UseDefaultFiles();   // serves wwwroot/index.html at http://localhost:5073/
+app.UseStaticFiles();
 app.UseAuthorization();
 app.MapControllers();
 
