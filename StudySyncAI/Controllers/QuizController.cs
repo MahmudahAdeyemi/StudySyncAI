@@ -17,8 +17,8 @@ public class QuizController(IQuizService quizService) : ControllerBase
         if (string.IsNullOrWhiteSpace(request.CourseName))
             return BadRequest("CourseName is required");
  
-        // Enforce minimum of 10 questions
-        var count = Math.Max(10, request.QuestionCount);
+        // Enforce minimum of 10 questions (and a maximum of 50)
+        var count = Math.Clamp(request.QuestionCount, 10, 50);
  
         var result = await quizService.GenerateQuizAsync(
             request.UserId,
@@ -39,11 +39,26 @@ public class QuizController(IQuizService quizService) : ControllerBase
         if (request.Answers == null || request.Answers.Count == 0)
             return BadRequest("Answers are required");
  
-        var result = await quizService.SubmitQuizAsync(
-            request.UserId,
-            request.QuizSessionId,
-            request.Answers);
- 
-        return Ok(result);
+        try
+        {
+            var result = await quizService.SubmitQuizAsync(
+                request.UserId,
+                request.QuizSessionId,
+                request.Answers);
+
+            return Ok(result);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(ex.Message);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(ex.Message);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ex.Message);
+        }
     }
 }

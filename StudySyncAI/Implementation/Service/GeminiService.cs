@@ -33,9 +33,16 @@ public class GeminiService : IAIService
             }
         };
 
-        var url = $"https://generativelanguage.googleapis.com/v1/models/gemini-2.5-flash:generateContent?key={_apiKey}";
-        
-        var response = await _httpClient.PostAsJsonAsync(url, requestBody);
+        // Key goes in a header, not the URL, so it doesn't end up in logs or error messages
+        const string url = "https://generativelanguage.googleapis.com/v1/models/gemini-2.5-flash:generateContent";
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, url)
+        {
+            Content = JsonContent.Create(requestBody)
+        };
+        request.Headers.Add("x-goog-api-key", _apiKey);
+
+        var response = await _httpClient.SendAsync(request);
 
         var responseText = await response.Content.ReadAsStringAsync();
 

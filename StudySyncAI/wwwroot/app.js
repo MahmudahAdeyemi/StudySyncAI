@@ -326,7 +326,17 @@ function renderPlan(plan, date = new Date(), silent = false) {
 
 // Safe escape for inline onclick attrs
 function esc(str) {
-  return (str || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+  // Escapes for use inside onclick="fn('...')": JS string first, then HTML attribute
+  return escHtml((str || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'"));
+}
+
+// Escapes text before inserting it as HTML (AI output can contain <, >, & e.g. code)
+function escHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 // ─── Exams ───
@@ -469,6 +479,7 @@ async function startQuiz() {
       quizSessionId: data.quizSessionId,
       planDay,
       courseName,
+      task,
       questions: data.questions,
       answers: new Array(data.questions.length).fill(-1)
     };
@@ -497,13 +508,13 @@ function renderQuizQuestions() {
     <div class="quiz-questions" id="quizQuestions">
       ${questions.map((q, qi) => `
         <div class="quiz-question" id="qq-${qi}">
-          <p class="question-text"><strong>Q${qi + 1}/${total}.</strong> ${q.question}</p>
+          <p class="question-text"><strong>Q${qi + 1}/${total}.</strong> ${escHtml(q.question)}</p>
           <div class="quiz-options">
             ${q.options.map((opt, oi) => `
               <button class="quiz-option ${answers[qi] === oi ? 'selected' : ''}"
                 onclick="selectAnswer(${qi}, ${oi}, ${total})">
                 <span class="option-letter">${['A','B','C','D'][oi]}</span>
-                ${opt}
+                ${escHtml(opt)}
               </button>
             `).join("")}
           </div>
@@ -558,7 +569,10 @@ async function submitQuiz() {
       })
     });
 
-    if (!res.ok) throw new Error("Submit failed");
+    if (!res.ok) {
+      const msg = await res.text();
+      throw new Error(msg || "Submit failed");
+    }
     const result = await res.json();
     renderQuizResult(result);
 
@@ -576,6 +590,7 @@ async function submitQuiz() {
     }
   } catch (err) {
     console.error(err);
+    alert(err.message || "Could not submit quiz. Please try again.");
     if (btn) { btn.disabled = false; btn.textContent = "Submit Answers"; }
   }
 }
@@ -598,10 +613,10 @@ function renderQuizResult(result) {
           const isRight = chosen === correct;
           return `
             <div class="result-question ${isRight ? 'result-correct' : 'result-wrong'}">
-              <p><strong>Q${qi + 1}.</strong> ${q.question}</p>
+              <p><strong>Q${qi + 1}.</strong> ${escHtml(q.question)}</p>
               <p class="result-answer">
-                Your answer: <span style="color:${isRight ? 'var(--green)' : 'var(--pink)'}">${q.options[chosen] ?? '—'}</span>
-                ${!isRight ? `&nbsp;·&nbsp; Correct: <span style="color:var(--green)">${q.options[correct]}</span>` : ''}
+                Your answer: <span style="color:${isRight ? 'var(--green)' : 'var(--pink)'}">${escHtml(q.options[chosen] ?? '—')}</span>
+                ${!isRight ? `&nbsp;·&nbsp; Correct: <span style="color:var(--green)">${escHtml(q.options[correct])}</span>` : ''}
               </p>
             </div>
           `;
@@ -609,7 +624,7 @@ function renderQuizResult(result) {
       </div>
 
       <div style="display:flex;gap:10px;margin-top:20px;justify-content:center">
-        ${!result.passed ? `<button class="quiz-btn" onclick="openQuizSetup('${esc(currentQuiz.planDay)}','${esc(currentQuiz.courseName)}','${esc(currentQuiz.questions[0]?.question || '')}')">Try Again</button>` : ''}
+        ${!result.passed ? `<button class="quiz-btn" onclick="openQuizSetup('${esc(currentQuiz.planDay)}','${esc(currentQuiz.courseName)}','${esc(currentQuiz.task || '')}')">Try Again</button>` : ''}
         <button class="action-btn" onclick="closeModal()">Close</button>
       </div>
     </div>
