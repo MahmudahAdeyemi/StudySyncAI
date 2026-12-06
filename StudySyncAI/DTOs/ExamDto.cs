@@ -6,4 +6,5 @@ public class ExamDto
     public string CourseName { get; set; } = string.Empty;
     public DateTime ExamDate { get; set; }
     public int DaysUntilExam { get; set; }
+    public bool HasOutline { get; set; }
 }

@@ -31,6 +31,7 @@ window.addEventListener("load", async () => {
   await loadProgress();
   await loadStudyPlan();
   await loadExams();
+  await loadWeakTopics();
 });
 
 async function loadUser() {
@@ -59,6 +60,8 @@ async function loadConversations() {
   } catch { /* fail silently */ }
 }
 
+let currentPlanId = null;
+
 async function loadStudyPlan() {
   try {
     const res = await fetch(`${BASE_URL}/api/studyplan/${userId}`);
@@ -66,17 +69,69 @@ async function loadStudyPlan() {
     const plan = await res.json();
     if (!plan?.planJson) return;
     const parsed = JSON.parse(plan.planJson);
-    if (parsed?.plan) renderPlan(parsed.plan, new Date(plan.createdAt), true);
+    if (parsed?.plan) {
+      currentPlanId = plan.id;
+      renderPlan(parsed.plan, new Date(plan.createdAt));
+    }
   } catch { /* fail silently */ }
 }
+
+let examsCache = [];
 
 async function loadExams() {
   try {
     const res = await fetch(`${BASE_URL}/api/exam/${userId}`);
     if (!res.ok) return;
     const exams = await res.json();
+    examsCache = exams;
     renderExams(exams);
   } catch { /* fail silently */ }
+}
+
+// ─── Weak Topics (Assess → Adapt) ───
+async function loadWeakTopics() {
+  try {
+    const res = await fetch(`${BASE_URL}/api/quiz/${userId}/topics`);
+    if (!res.ok) return;
+    renderWeakTopics(await res.json());
+  } catch { /* fail silently */ }
+}
+
+function renderWeakTopics(topics) {
+  const box = document.getElementById("weakTopics");
+  if (!box) return;
+
+  const weak = (topics || []).filter(t => t.isWeak);
+  if (!weak.length) { box.classList.add("hidden"); return; }
+
+  box.classList.remove("hidden");
+  box.innerHTML = `
+    <div class="weak-topics-header">
+      <div>
+        <h3 class="weak-topics-title">Topics to revise</h3>
+        <p class="weak-topics-sub">From your recent quiz results · below 60% correct</p>
+      </div>
+      <button class="quiz-btn" onclick="revisePlanForWeakTopics()">Update my plan</button>
+    </div>
+    <div class="weak-topics-list">
+      ${weak.map(t => `
+        <div class="weak-topic">
+          <span class="plan-course">${escHtml(t.courseName)}</span>
+          <span class="weak-topic-name">${escHtml(t.topic)}</span>
+          <span class="weak-topic-score">${t.correct}/${t.total} · ${t.accuracyPercent}%</span>
+        </div>
+      `).join("")}
+    </div>
+  `;
+}
+
+// Sends a chat message asking the AI to rework the plan around the weak topics
+function revisePlanForWeakTopics() {
+  closeModal();
+  switchTab("chat");
+  const input = document.getElementById("messageInput");
+  input.value = "Adjust my study plan to give extra time to my weak topics from my quiz results.";
+  sendMessage();
 }
 
 // ─── Tab Switching ───
@@ -141,13 +196,25 @@ function addMessage(type, text, animate = true) {
 function showSystemMessage(text) { addMessage("system", text); }
 
 function formatText(text) {
-  const jsonStart = text.indexOf("{");
-  const jsonEnd = text.lastIndexOf("}");
-  let display = text;
-  if (jsonStart !== -1 && jsonEnd !== -1) {
-    display = (text.substring(0, jsonStart) + text.substring(jsonEnd + 1)).trim();
+  let display = text || "";
+
+  // Remove fenced code blocks that contain the plan JSON (```json { "plan": ... } ```)
+  display = display.replace(/```(?:json)?\s*([\s\S]*?)```/g, (block, inner) =>
+    inner.includes('"plan"') ? "" : block);
+
+  // Remove an unfenced { "plan": [...] } block
+  const planKey = display.indexOf('"plan"');
+  if (planKey !== -1) {
+    const start = display.lastIndexOf("{", planKey);
+    const end = display.lastIndexOf("}");
+    if (start !== -1 && end > start) display = display.slice(0, start) + display.slice(end + 1);
   }
-  return display
+
+  // Drop any empty fences left behind
+  display = display.replace(/```(?:json)?\s*```/g, "").replace(/\n{3,}/g, "\n\n").trim();
+
+  // Escape first, then apply simple markdown, so AI text like "i < n" can't break the page
+  return escHtml(display)
     .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
     .replace(/\*(.*?)\*/g, "<em>$1</em>")
     .replace(/\n\n/g, "</p><p style='margin-top:8px'>")
@@ -201,7 +268,11 @@ async function sendMessage() {
 
     hideTyping();
     addMessage("ai", reply);
-    extractAndRenderPlan(reply);
+
+    // The server decides whether a real plan was saved; only announce it if a new one exists
+    const previousPlanId = currentPlanId;
+    await loadStudyPlan();
+    if (currentPlanId && currentPlanId !== previousPlanId) showPlanSavedNudge();
     await loadExams();
 
   } catch (err) {
@@ -214,14 +285,19 @@ async function sendMessage() {
   }
 }
 
-// ─── Study Plan Extraction ───
-function extractAndRenderPlan(text) {
-  try {
-    const s = text.indexOf("{"), e = text.lastIndexOf("}");
-    if (s === -1) return;
-    const parsed = JSON.parse(text.substring(s, e + 1));
-    if (parsed?.plan?.length) renderPlan(parsed.plan, new Date());
-  } catch { /* not a plan */ }
+// ─── Study Plan saved notice ───
+function showPlanSavedNudge() {
+  const nudge = document.createElement("div");
+  nudge.classList.add("msg-group", "ai-group");
+  nudge.innerHTML = `
+    <div class="msg-avatar">AI</div>
+    <div class="msg-bubble ai-bubble" style="font-size:13px;color:var(--text2)">
+      ✅ Study plan saved! Switch to the <strong>Study Plan</strong> tab to see your schedule.
+    </div>
+  `;
+  const chat = document.getElementById("chat");
+  chat.appendChild(nudge);
+  chat.scrollTop = chat.scrollHeight;
 }
 
 // ─── Progress ───
@@ -268,7 +344,7 @@ function updateProgressBar() {
 }
 
 // ─── Render Plan ───
-function renderPlan(plan, date = new Date(), silent = false) {
+function renderPlan(plan, date = new Date()) {
   document.getElementById("planEmpty").classList.add("hidden");
   document.getElementById("planContent").classList.remove("hidden");
 
@@ -293,10 +369,10 @@ function renderPlan(plan, date = new Date(), silent = false) {
     row.dataset.course = item.course || "";
     row.style.animationDelay = (i * 0.04) + "s";
     row.innerHTML = `
-      <div class="plan-day">${item.day || "—"}</div>
-      <div><span class="plan-course">${item.course || "—"}</span></div>
-      <div class="plan-task">${item.task || "—"}</div>
-      <div class="plan-duration">${item.duration || "—"}</div>
+      <div class="plan-day">${escHtml(item.day || "—")}</div>
+      <div><span class="plan-course">${escHtml(item.course || "—")}</span></div>
+      <div class="plan-task">${escHtml(item.task || "—")}</div>
+      <div class="plan-duration">${escHtml(item.duration || "—")}</div>
       <div class="plan-actions">
         ${isDone
           ? `<span class="done-badge">✅ Done</span>`
@@ -308,20 +384,6 @@ function renderPlan(plan, date = new Date(), silent = false) {
   });
 
   updateProgressBar();
-
-  if (!silent) {
-    const nudge = document.createElement("div");
-    nudge.classList.add("msg-group", "ai-group");
-    nudge.innerHTML = `
-      <div class="msg-avatar">AI</div>
-      <div class="msg-bubble ai-bubble" style="font-size:13px;color:var(--text2)">
-        ✅ Study plan saved! Switch to the <strong>Study Plan</strong> tab to see your schedule.
-      </div>
-    `;
-    const chat = document.getElementById("chat");
-    chat.appendChild(nudge);
-    chat.scrollTop = chat.scrollHeight;
-  }
 }
 
 // Safe escape for inline onclick attrs
@@ -367,14 +429,14 @@ function renderExams(exams) {
     else if (days <= 5)  { urgencyClass = "urgency-high"; urgencyLabel = `${days}d — urgent!`; dotStyle = "background:var(--pink)"; }
     else if (days <= 14) { urgencyClass = "urgency-med";  urgencyLabel = `${days}d away`;       dotStyle = "background:var(--amber)"; }
 
-    const hasOutline = !!exam.courseOutline;
+    const hasOutline = !!exam.hasOutline;
 
     return `
       <div class="exam-card" data-id="${exam.id}">
         <div class="exam-left">
           <div class="exam-dot" style="${dotStyle}"></div>
           <div>
-            <div class="exam-course">${exam.courseName}
+            <div class="exam-course">${escHtml(exam.courseName)}
               ${hasOutline ? `<span class="outline-badge">outline ✓</span>` : ""}
             </div>
             <div class="exam-date">${dateLabel}</div>
@@ -423,9 +485,17 @@ function openQuizSetup(planDay, courseName, task) {
       </div>
 
       <div class="quiz-setup-info">
-        <span>📘 ${courseName}</span>
-        <span>📝 ${task}</span>
+        <span>📘 ${escHtml(courseName)}</span>
+        <span>📝 ${escHtml(task)}</span>
       </div>
+
+      ${courseHasOutline(courseName) ? "" : `
+        <div class="outline-warning">
+          ⚠️ No outline saved for <strong>${escHtml(courseName)}</strong>, so questions will be based on what this course usually covers.
+          For questions that match your syllabus, paste the outline in the chat, starting with
+          <strong>"${escHtml(courseName)} outline:"</strong>
+        </div>
+      `}
 
       <button class="action-btn" style="width:100%;margin-top:16px;padding:12px" onclick="startQuiz()">
         Generate Quiz
@@ -435,6 +505,11 @@ function openQuizSetup(planDay, courseName, task) {
 }
 
 let selectedQuestionCount = 10;
+
+function courseHasOutline(courseName) {
+  const norm = s => (s || "").replace(/\s+/g, "").toUpperCase();
+  return examsCache.some(e => norm(e.courseName) === norm(courseName) && e.hasOutline);
+}
 
 function adjustCount(delta) {
   selectedQuestionCount = Math.max(10, selectedQuestionCount + delta);
@@ -575,6 +650,7 @@ async function submitQuiz() {
     }
     const result = await res.json();
     renderQuizResult(result);
+    loadWeakTopics();
 
     if (result.passed) {
       progressMap[progressKey(currentQuiz.planDay, currentQuiz.courseName)] = true;
@@ -604,7 +680,19 @@ function renderQuizResult(result) {
     <div class="quiz-result">
       <div class="result-score" style="color:${color}">${result.score}/${result.total}</div>
       <div class="result-pct" style="color:${color}">${pct}%</div>
-      <p class="result-feedback">${result.feedbackMessage}</p>
+      <p class="result-feedback">${escHtml(result.feedbackMessage)}</p>
+
+      ${(result.topicResults || []).length ? `
+        <div class="topic-results">
+          <p class="topic-results-title">By topic</p>
+          ${result.topicResults.map(t => `
+            <div class="topic-result ${t.isWeak ? 'topic-weak' : 'topic-strong'}">
+              <span>${escHtml(t.topic)}</span>
+              <span>${t.correct}/${t.total}</span>
+            </div>
+          `).join("")}
+        </div>
+      ` : ""}
 
       <div class="result-breakdown">
         ${result.questions.map((q, qi) => {
@@ -613,6 +701,7 @@ function renderQuizResult(result) {
           const isRight = chosen === correct;
           return `
             <div class="result-question ${isRight ? 'result-correct' : 'result-wrong'}">
+              ${q.topic ? `<span class="question-topic">${escHtml(q.topic)}</span>` : ""}
               <p><strong>Q${qi + 1}.</strong> ${escHtml(q.question)}</p>
               <p class="result-answer">
                 Your answer: <span style="color:${isRight ? 'var(--green)' : 'var(--pink)'}">${escHtml(q.options[chosen] ?? '—')}</span>
@@ -625,6 +714,9 @@ function renderQuizResult(result) {
 
       <div style="display:flex;gap:10px;margin-top:20px;justify-content:center">
         ${!result.passed ? `<button class="quiz-btn" onclick="openQuizSetup('${esc(currentQuiz.planDay)}','${esc(currentQuiz.courseName)}','${esc(currentQuiz.task || '')}')">Try Again</button>` : ''}
+        ${(result.topicResults || []).some(t => t.isWeak)
+          ? `<button class="quiz-btn" onclick="revisePlanForWeakTopics()">Update my plan</button>`
+          : ""}
         <button class="action-btn" onclick="closeModal()">Close</button>
       </div>
     </div>

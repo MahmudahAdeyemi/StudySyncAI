@@ -20,14 +20,34 @@ public class QuizController(IQuizService quizService) : ControllerBase
         // Enforce minimum of 10 questions (and a maximum of 50)
         var count = Math.Clamp(request.QuestionCount, 10, 50);
  
-        var result = await quizService.GenerateQuizAsync(
-            request.UserId,
-            request.CourseName,
-            request.Task,
-            request.PlanDay,
-            count);
- 
-        return Ok(result);
+        try
+        {
+            var result = await quizService.GenerateQuizAsync(
+                request.UserId,
+                request.CourseName,
+                request.Task ?? string.Empty,
+                request.PlanDay ?? string.Empty,
+                count);
+
+            return Ok(result);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(ex.Message);
+        }
+    }
+
+    // GET api/quiz/{userId}/topics
+    // Per-topic quiz performance across recent quizzes, weakest first.
+    // Each item has isWeak = true when accuracy is below 60%.
+    [HttpGet("{userId}/topics")]
+    public async Task<IActionResult> GetTopicPerformance(string userId)
+    {
+        if (string.IsNullOrWhiteSpace(userId))
+            return BadRequest("UserId is required");
+
+        var topics = await quizService.GetTopicPerformanceAsync(userId);
+        return Ok(topics);
     }
  
     [HttpPost("submit")]
