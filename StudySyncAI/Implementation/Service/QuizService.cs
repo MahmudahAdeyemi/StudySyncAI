@@ -26,8 +26,15 @@ public class QuizService(
     public async Task<QuizGenerateResponseDto> GenerateQuizAsync(
         string userId, string courseName, string task, string planDay, int questionCount = 10)
     {
-        if (await userRepo.GetUserAsync(userId) is null)
-            throw new KeyNotFoundException("User not found");
+        var user = await userRepo.GetUserAsync(userId)
+            ?? throw new KeyNotFoundException("User not found");
+
+        var student = string.IsNullOrWhiteSpace(user.Institution)
+            ? "a university student"
+            : $"a student at {user.Institution}";
+        var curriculum = string.IsNullOrWhiteSpace(user.Institution)
+            ? "a typical university curriculum"
+            : $"the curriculum at {user.Institution}";
 
         // Enforce minimum of 10 and a sensible maximum (very long quizzes time out)
         questionCount = Math.Clamp(questionCount, 10, 50);
@@ -39,15 +46,15 @@ public class QuizService(
 
         var outlineContext = hasOutline
             ? $"\n\nCourse outline provided by the student:\n{exam!.CourseOutline}"
-            : "\n\nNo course outline was provided. Use the study task and what this course code " +
-              "usually covers in a Nigerian university computer science / engineering curriculum.";
+            : $"\n\nNo course outline was provided. Use the study task and what this course code " +
+              $"usually covers in {curriculum}.";
 
         var topicRule = hasOutline
             ? "- \"topic\" must be one of the topics in the course outline, written exactly as it appears there (short form, e.g. \"CPU scheduling algorithms\")"
             : "- \"topic\" must be a short name of the subject-matter topic the question tests (2-5 words, e.g. \"Binary search trees\")";
 
         var prompt = $@"
-You are an academic quiz generator for a Nigerian university student.
+You are an academic quiz generator for {student}.
 
 Generate exactly {questionCount} multiple-choice questions to test understanding of this study session:
 

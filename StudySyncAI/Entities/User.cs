@@ -4,6 +4,9 @@ public class User
 {
     public string Id { get; set; } = Guid.NewGuid().ToString();
     public string Name { get; set; }
+
+    // e.g. "University of Lagos". Optional; used to tailor plans and quizzes
+    public string? Institution { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public List<Course> Courses { get; set; } = new();
     public List<Exam> Exams { get; set; } = new();

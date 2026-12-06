@@ -11,6 +11,21 @@ if (userName) {
   updateName(userName);
 }
 
+let institution = localStorage.getItem("institution") || "";
+document.getElementById("institutionInput").value = institution;
+
+function updateInstitution(val) {
+  institution = val.trim();
+  localStorage.setItem("institution", institution);
+}
+
+// Sends name and institution to the server so plans and quizzes use them straight away
+async function saveProfile() {
+  try {
+    await fetch(`${BASE_URL}/api/user/${userId}?name=${encodeURIComponent(userName)}&institution=${encodeURIComponent(institution)}`);
+  } catch { /* fail silently; they are also sent with the next chat message */ }
+}
+
 function updateName(val) {
   userName = val.trim();
   localStorage.setItem("userName", userName);
@@ -37,12 +52,16 @@ window.addEventListener("load", async () => {
 
 async function loadUser() {
   try {
-    const res = await fetch(`${BASE_URL}/api/user/${userId}?name=${encodeURIComponent(userName)}`);
+    const res = await fetch(`${BASE_URL}/api/user/${userId}?name=${encodeURIComponent(userName)}&institution=${encodeURIComponent(institution)}`);
     if (!res.ok) return;
     const user = await res.json();
     if (user.name && user.name !== "Anonymous") {
       updateName(user.name);
       document.getElementById("nameInput").value = user.name;
+    }
+    if (user.institution) {
+      updateInstitution(user.institution);
+      document.getElementById("institutionInput").value = user.institution;
     }
     if (user.isReturning) showSystemMessage(`Welcome back, ${user.name || "there"} 👋`);
   } catch { /* fail silently */ }
@@ -260,7 +279,7 @@ async function sendMessage() {
     const res = await fetch(`${BASE_URL}/api/assistant`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ userId, message, name: userName })
+      body: JSON.stringify({ userId, message, name: userName, institution })
     });
 
     if (!res.ok) throw new Error("Server error " + res.status);
