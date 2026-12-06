@@ -15,10 +15,10 @@ public class AssistantService(
     IExamService examService,
     IQuizService quizService) : IAssistantService
 {
-    public async Task<AssistantResponseDto> HandleMessage(string userId, string message, string name)
+    public async Task<AssistantResponseDto> HandleMessage(string userId, string message, string name, string? institution = null)
     {
         // 1. Get or create user
-        await userService.GetOrCreateUserAsync(userId, name);
+        var user = await userService.GetOrCreateUserAsync(userId, name, institution);
 
         // 2. Save user message
         await convRepo.AddAsync(new Conversation
@@ -57,7 +57,7 @@ public class AssistantService(
             .ToList();
 
         // 7. Build prompt
-        var prompt = BuildPrompt(message, intent, exams, previousPlan, conversations, weakTopics);
+        var prompt = BuildPrompt(message, intent, exams, previousPlan, conversations, weakTopics, user.Institution);
 
         // 8. Call AI
         var aiResponse = await aiService.GetResponse(prompt);
@@ -143,8 +143,13 @@ public class AssistantService(
         List<Exam> exams,
         StudyPlan? previousPlan,
         List<Conversation> conversations,
-        List<TopicResultDto> weakTopics)
+        List<TopicResultDto> weakTopics,
+        string? institution)
     {
+        var studentDescription = string.IsNullOrWhiteSpace(institution)
+            ? "university students"
+            : $"students at {institution}";
+
         var examText = exams.Any()
             ? string.Join("\n", exams.Select(e =>
                 $"{e.CourseName} - {e.ExamDate:yyyy-MM-dd} ({(e.ExamDate.Date - DateTime.UtcNow.Date).Days} days away)" +
@@ -184,7 +189,7 @@ Only generate the plan if they have already provided outlines OR if they explici
             : string.Empty;
 
         return $@"
-You are an intelligent academic assistant for UNILAG students.
+You are an intelligent academic assistant for {studentDescription}.
 
 Today's date: {DateTime.UtcNow:dddd, d MMMM yyyy}
 

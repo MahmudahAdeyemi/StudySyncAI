@@ -2,13 +2,48 @@
 const BASE_URL = location.protocol === "file:" ? "http://localhost:5073" : "";
 
 // ─── User Identity ───
-const userId = localStorage.getItem("userId") || crypto.randomUUID();
+// Guests get a random ID stored in this browser. Logging in swaps it for the account's ID.
+let userId = localStorage.getItem("userId") || crypto.randomUUID();
 localStorage.setItem("userId", userId);
+
+let authToken = localStorage.getItem("authToken") || "";
+let authEmail = localStorage.getItem("authEmail") || "";
+
+// Every API call goes through here so the login token (if any) is always sent
+async function apiFetch(url, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (authToken) headers["Authorization"] = `Bearer ${authToken}`;
+  const res = await fetch(url, { ...options, headers });
+
+  // 401 = this profile belongs to an account and we're not (or no longer) logged in
+  if (res.status === 401) {
+    authToken = "";
+    localStorage.removeItem("authToken");
+    renderAccountBox();
+    openLogin("Your session has ended. Please log in to continue.");
+  }
+  return res;
+}
 
 let userName = localStorage.getItem("userName") || "";
 if (userName) {
   document.getElementById("nameInput").value = userName;
   updateName(userName);
+}
+
+let institution = localStorage.getItem("institution") || "";
+document.getElementById("institutionInput").value = institution;
+
+function updateInstitution(val) {
+  institution = val.trim();
+  localStorage.setItem("institution", institution);
+}
+
+// Sends name and institution to the server so plans and quizzes use them straight away
+async function saveProfile() {
+  try {
+    await apiFetch(`${BASE_URL}/api/user/${userId}?name=${encodeURIComponent(userName)}&institution=${encodeURIComponent(institution)}`);
+  } catch { /* fail silently; they are also sent with the next chat message */ }
 }
 
 function updateName(val) {
@@ -27,7 +62,9 @@ function updateName(val) {
 
 // ─── On Page Load ───
 window.addEventListener("load", async () => {
+  renderAccountBox();
   await loadUser();
+  renderAccountBox();
   await loadConversations();
   await loadProgress();
   await loadStudyPlan();
@@ -37,12 +74,20 @@ window.addEventListener("load", async () => {
 
 async function loadUser() {
   try {
-    const res = await fetch(`${BASE_URL}/api/user/${userId}?name=${encodeURIComponent(userName)}`);
+    const res = await apiFetch(`${BASE_URL}/api/user/${userId}?name=${encodeURIComponent(userName)}&institution=${encodeURIComponent(institution)}`);
     if (!res.ok) return;
     const user = await res.json();
     if (user.name && user.name !== "Anonymous") {
       updateName(user.name);
       document.getElementById("nameInput").value = user.name;
+    }
+    if (user.institution) {
+      updateInstitution(user.institution);
+      document.getElementById("institutionInput").value = user.institution;
+    }
+    if (user.isRegistered && user.email) {
+      authEmail = user.email;
+      localStorage.setItem("authEmail", authEmail);
     }
     if (user.isReturning) showSystemMessage(`Welcome back, ${user.name || "there"} 👋`);
   } catch { /* fail silently */ }
@@ -50,7 +95,7 @@ async function loadUser() {
 
 async function loadConversations() {
   try {
-    const res = await fetch(`${BASE_URL}/api/conversation/${userId}`);
+    const res = await apiFetch(`${BASE_URL}/api/conversation/${userId}`);
     if (!res.ok) return;
     const convos = await res.json();
     if (!convos.length) return;
@@ -65,7 +110,7 @@ let currentPlanId = null;
 
 async function loadStudyPlan() {
   try {
-    const res = await fetch(`${BASE_URL}/api/studyplan/${userId}`);
+    const res = await apiFetch(`${BASE_URL}/api/studyplan/${userId}`);
     if (!res.ok) return;
     const plan = await res.json();
     if (!plan?.planJson) return;
@@ -81,7 +126,7 @@ let examsCache = [];
 
 async function loadExams() {
   try {
-    const res = await fetch(`${BASE_URL}/api/exam/${userId}`);
+    const res = await apiFetch(`${BASE_URL}/api/exam/${userId}`);
     if (!res.ok) return;
     const exams = await res.json();
     examsCache = exams;
@@ -92,7 +137,7 @@ async function loadExams() {
 // ─── Weak Topics (Assess → Adapt) ───
 async function loadWeakTopics() {
   try {
-    const res = await fetch(`${BASE_URL}/api/quiz/${userId}/topics`);
+    const res = await apiFetch(`${BASE_URL}/api/quiz/${userId}/topics`);
     if (!res.ok) return;
     renderWeakTopics(await res.json());
   } catch { /* fail silently */ }
@@ -257,10 +302,10 @@ async function sendMessage() {
   showTyping();
 
   try {
-    const res = await fetch(`${BASE_URL}/api/assistant`, {
+    const res = await apiFetch(`${BASE_URL}/api/assistant`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ userId, message, name: userName })
+      body: JSON.stringify({ userId, message, name: userName, institution })
     });
 
     if (!res.ok) throw new Error("Server error " + res.status);
@@ -306,7 +351,7 @@ let progressMap = {};
 
 async function loadProgress() {
   try {
-    const res = await fetch(`${BASE_URL}/api/planprogress/${userId}`);
+    const res = await apiFetch(`${BASE_URL}/api/planprogress/${userId}`);
     if (!res.ok) return;
     const data = await res.json();
     progressMap = {};
@@ -322,7 +367,7 @@ function progressKey(day, course) {
 
 async function markProgress(planDay, courseName, isDone) {
   try {
-    await fetch(`${BASE_URL}/api/planprogress/mark`, {
+    await apiFetch(`${BASE_URL}/api/planprogress/mark`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ userId, planDay, courseName, isDone })
@@ -454,7 +499,7 @@ function renderExams(exams) {
 
 async function deleteExam(examId) {
   try {
-    const res = await fetch(`${BASE_URL}/api/exam/${examId}?userId=${encodeURIComponent(userId)}`, { method: "DELETE" });
+    const res = await apiFetch(`${BASE_URL}/api/exam/${examId}?userId=${encodeURIComponent(userId)}`, { method: "DELETE" });
     if (res.ok) await loadExams();
   } catch (err) { console.error("Delete failed", err); }
 }
@@ -542,7 +587,7 @@ async function startQuiz() {
   `);
 
   try {
-    const res = await fetch(`${BASE_URL}/api/quiz/generate`, {
+    const res = await apiFetch(`${BASE_URL}/api/quiz/generate`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ userId, courseName, task, planDay, questionCount: count })
@@ -635,7 +680,7 @@ async function submitQuiz() {
   if (btn) { btn.disabled = true; btn.textContent = "Grading…"; }
 
   try {
-    const res = await fetch(`${BASE_URL}/api/quiz/submit`, {
+    const res = await apiFetch(`${BASE_URL}/api/quiz/submit`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -749,4 +794,118 @@ function closeModal() {
 
 function handleModalClick(e) {
   if (e.target.id === "quizModal") closeModal();
+}
+
+
+// ─── Accounts (optional) ───
+function renderAccountBox() {
+  const box = document.getElementById("accountBox");
+  if (!box) return;
+
+  if (authToken) {
+    box.innerHTML = `
+      <p class="account-status">Signed in as <strong>${escHtml(authEmail || "your account")}</strong></p>
+      <button class="account-link" onclick="logout()">Log out</button>
+    `;
+  } else {
+    box.innerHTML = `
+      <p class="account-status">Guest · saved on this device only</p>
+      <div class="account-actions">
+        <button class="quiz-btn" onclick="openRegister()">Create account</button>
+        <button class="account-link" onclick="openLogin()">Log in</button>
+      </div>
+    `;
+  }
+}
+
+function openRegister() {
+  openModal("Create your account", `
+    <form class="auth-form" onsubmit="submitRegister(event)">
+      <p class="auth-hint">Keep your exams, plans and quiz results, and use StudySync on any device. Everything you've done as a guest moves into your account.</p>
+      <label>Email<input id="authEmail" type="email" autocomplete="email" required /></label>
+      <label>Password<input id="authPassword" type="password" autocomplete="new-password" minlength="8" required /></label>
+      <p class="auth-small">At least 8 characters.</p>
+      <p class="auth-error" id="authError"></p>
+      <button class="action-btn auth-submit" type="submit" id="authSubmit">Create account</button>
+      <p class="auth-switch">Already have an account? <button type="button" class="account-link" onclick="openLogin()">Log in</button></p>
+    </form>
+  `);
+  document.getElementById("authEmail").focus();
+}
+
+function openLogin(message = "") {
+  openModal("Log in", `
+    <form class="auth-form" onsubmit="submitLogin(event)">
+      ${message ? `<p class="auth-hint">${escHtml(message)}</p>` : ""}
+      <label>Email<input id="authEmail" type="email" autocomplete="email" required /></label>
+      <label>Password<input id="authPassword" type="password" autocomplete="current-password" required /></label>
+      <p class="auth-error" id="authError"></p>
+      <button class="action-btn auth-submit" type="submit" id="authSubmit">Log in</button>
+      <p class="auth-switch">New here? <button type="button" class="account-link" onclick="openRegister()">Create an account</button></p>
+    </form>
+  `);
+  document.getElementById("authEmail").focus();
+}
+
+async function submitRegister(event) {
+  event.preventDefault();
+  await submitAuth("/api/auth/register", {
+    userId,
+    email: document.getElementById("authEmail").value,
+    password: document.getElementById("authPassword").value,
+    name: userName,
+    institution
+  });
+}
+
+async function submitLogin(event) {
+  event.preventDefault();
+  await submitAuth("/api/auth/login", {
+    email: document.getElementById("authEmail").value,
+    password: document.getElementById("authPassword").value
+  });
+}
+
+async function submitAuth(path, body) {
+  const button = document.getElementById("authSubmit");
+  const error = document.getElementById("authError");
+  error.textContent = "";
+  button.disabled = true;
+
+  try {
+    // Plain fetch: a 401 here means a wrong password, not an expired session
+    const res = await fetch(`${BASE_URL}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    const data = await res.json().catch(() => ({}));
+
+    if (!res.ok) {
+      error.textContent = res.status === 429
+        ? "Too many attempts. Please wait a minute and try again."
+        : (data.message || "Something went wrong. Please try again.");
+      return;
+    }
+
+    // Switch this browser to the account and reload its data
+    localStorage.setItem("authToken", data.token);
+    localStorage.setItem("authEmail", data.user.email || "");
+    localStorage.setItem("userId", data.user.userId);
+    if (data.user.name && data.user.name !== "Anonymous") localStorage.setItem("userName", data.user.name);
+    if (data.user.institution) localStorage.setItem("institution", data.user.institution);
+    location.reload();
+  } catch (err) {
+    console.error(err);
+    error.textContent = "Could not reach the server. Please try again.";
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function logout() {
+  // Start a fresh guest profile; the account's data stays safe on the server
+  ["authToken", "authEmail", "userName", "institution"].forEach(k => localStorage.removeItem(k));
+  localStorage.setItem("userId", crypto.randomUUID());
+  location.reload();
 }

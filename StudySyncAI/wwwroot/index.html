@@ -30,8 +30,16 @@
 
       <div class="name-field">
         <label>Your name</label>
-        <input id="nameInput" placeholder="e.g. Fatima" oninput="updateName(this.value)" />
+        <input id="nameInput" placeholder="e.g. Fatima" oninput="updateName(this.value)" onchange="saveProfile()" />
       </div>
+
+      <div class="name-field">
+        <label>Your institution</label>
+        <input id="institutionInput" placeholder="e.g. University of Lagos" oninput="updateInstitution(this.value)" onchange="saveProfile()" />
+      </div>
+
+      <!-- Guest / account status (filled by app.js) -->
+      <div class="account-box" id="accountBox"></div>
     </div>
 
     <div class="sidebar-nav">

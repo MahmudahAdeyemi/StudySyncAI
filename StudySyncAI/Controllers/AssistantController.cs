@@ -16,7 +16,7 @@ public class AssistantController(IAssistantService assistantService) : Controlle
         if (string.IsNullOrWhiteSpace(request.Message))
             return BadRequest("Message is required");
 
-        var response = await assistantService.HandleMessage(request.UserId, request.Message, request.Name);
+        var response = await assistantService.HandleMessage(request.UserId, request.Message, request.Name, request.Institution);
 
         return Ok(response);
     }

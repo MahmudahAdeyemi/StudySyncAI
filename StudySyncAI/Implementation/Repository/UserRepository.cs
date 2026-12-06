@@ -12,6 +12,11 @@ public class UserRepository(MyContext context) : IUserRepository
         return await context.Users.FirstOrDefaultAsync(x => x.Id == userId);
     }
 
+    public async Task<User?> GetUserByEmailAsync(string email)
+    {
+        return await context.Users.FirstOrDefaultAsync(x => x.Email == email);
+    }
+
     public async Task AddUserAsync(User user)
     {
         context.Users.Add(user);
